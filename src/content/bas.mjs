@@ -116,11 +116,13 @@ export const BAS = [
     { h: 'Two addressing schemes, and you will need the second', p: 'Primary addressing uses a single byte, 1 to 250, set at commissioning — fast, but meters ship with defaults that collide the moment two of them share a bus. Secondary addressing selects a device by its eight-digit fabrication number together with manufacturer, version and medium codes, with wildcards allowed, so a master can enumerate a bus it has never seen. Every real deployment ends up using secondary addressing to discover and primary addressing to poll.' },
   ],
   netix: {
-    lead: 'M-Bus meters reach a NETIX gateway through a level converter that presents the bus as Modbus, and knowing that changes how you commission them.',
+    path: 'driver',
+    role: 'Wired meter reader',
+    lead: 'Read wired M-Bus telegrams through a serial level converter or a transparent TCP gateway.',
     points: [
-      'An M-Bus level converter with a Modbus interface is the usual bridge: it owns the 36 V bus and the polling loop, and exposes each meter reading as holding registers that gateway-drivers picks up with the modbus-rtu or modbus-tcp driver.',
-      'That bridge throws away the self-description. The DIF/VIF pair that told you a value was energy in kWh becomes an anonymous 16-bit register pair, so the unit and the scaling have to be re-entered by hand as tag metadata in tag-service — read the converter’s mapping table before trusting a number.',
-      'Meter reads are slow by design and that is fine. A heat meter changes on the scale of minutes, so a poll every few minutes is honest data; setting a one-second interval on a 2,400-baud bus with 200 meters just produces timeouts and a tag catalogue full of stale values.',
+      'The level converter supplies the electrical interface. Core still sees the M-Bus records and their units, so no Modbus register map is required.',
+      'Scan primary addresses or use secondary addressing to identify meters. Match a reading by its value information field, storage number and tariff when a meter has several energy totals.',
+      'Metering points are read-only. Budget time for silent addresses and meters that return several telegrams per reading.',
     ],
   },
   gotchas: [
@@ -251,11 +253,13 @@ export const BAS = [
     { h: 'Above the token, it is ordinary BACnet', p: 'Once a frame has the bus, everything inside it is the same BACnet you would see on a BACnet/IP capture: the same objects, the same ReadProperty and WriteProperty services, the same priority array. This is the point of the split, and it is why a BACnet router can join an MS/TP trunk to an IP network without translating anything at the application layer — it re-frames the NPDU and forwards it.' },
   ],
   netix: {
-    lead: 'An MS/TP trunk reaches a NETIX gateway through a BACnet router, which presents it to proto-bacnet as ordinary BACnet/IP. That indirection is worth understanding before you blame the gateway for slow data.',
+    path: 'driver',
+    role: 'Client, server and router',
+    lead: 'Join the RS-485 trunk as an MS/TP master, serve objects on MS/TP or route a trunk to BACnet/IP.',
     points: [
-      'The router presents each MS/TP device on the trunk as an ordinary BACnet/IP device with its own network number, so the bacnet-ip driver in gateway-drivers discovers and polls it exactly as it would a native IP controller.',
-      'What the router cannot hide is the token. A ReadPropertyMultiple issued in milliseconds still waits for the trunk’s rotation, so a poll interval shorter than the rotation time simply queues — pick the interval from the trunk, not from what the dashboard would like.',
-      'Device instance numbers must be unique across the whole estate, not just per trunk. Two routers each fronting a VAV controller left at the factory default will present two devices claiming the same instance, and discovery will report whichever answered first.',
+      'Set a unique MAC address on the trunk and match its baud rate. Check Max Master on the other masters if the new node never receives the token.',
+      'Use Who-Is for discovery and directed reads for configured slave addresses. A slave cannot take the token to answer a broadcast.',
+      'When routing, give the trunk its own BACnet network number. Requests from the IP side still share the trunk’s token cycle.',
     ],
   },
   gotchas: [
@@ -377,11 +381,13 @@ export const BAS = [
     { h: 'BBMDs are infrastructure, and they are stateful', p: 'A BBMD is not a passive relay. It holds a table, it rewrites BVLC function codes, and its peers must all agree about each other. One BBMD per subnet is the rule — two on the same subnet with overlapping tables will happily duplicate every broadcast between them. Treat the BDT as a piece of network configuration under change control, because a Who-Is sweep that suddenly returns fewer devices is far more often a BDT edit than a hardware failure.' },
   ],
   netix: {
-    lead: 'BACnet/IP is a first-class adapter in the NETIX edge stack, and the foreign-device path is the one that actually gets used, because a containerised republisher never sits on the building’s own subnet.',
+    path: 'driver',
+    role: 'Client and server',
+    lead: 'Discover devices, read and write properties, or expose station objects as one or more BACnet devices.',
     points: [
-      'proto-bacnet in libs/netix-protocol-core provides both sides — a BACnet/IP server for oss/simulators/bacnet-simulator and a discovery-and-polling client for oss/republishers/bacnet-republisher — so the same code is exercised in test and in the field. gateway-drivers ships it as the bacnet-ip driver.',
-      'The republisher takes bbmd_address, bbmd_port and bbmd_ttl_secs in its connection config and registers as a foreign device on startup, defaulting to port 47808 and a 300-second TTL. Leave the BBMD address unset and it will only ever see devices on its own segment.',
-      'Discovered objects become tags with their units already correct, which is the real operational win over Modbus: the analog-input that reports degrees-celsius arrives in tag-service labelled as such, instead of as a scaled integer somebody has to annotate by hand.',
+      'Choose the field interface for local broadcasts. Across subnets, use the site’s broadcast management design, including foreign-device registration with a BBMD where appropriate.',
+      'Browse objects and check their units and status. Use polling or change-of-value subscriptions where supported, and verify read-back on writable points.',
+      'On newer edge builds, the server can present several device instances on one socket or behind a routed virtual network. Check the network and device identifiers from the client that will use them.',
     ],
   },
   gotchas: [
@@ -395,8 +401,8 @@ export const BAS = [
 /* ============================== OPC UA ============================== */
 {
   slug: 'OPCUA', h: 2420,
-  expand: 'OPC UA — IEC 62541, the standard that replaced Windows-only OPC with a platform-neutral one, and took the opportunity to make the data model a typed graph and the security mandatory rather than optional.',
-  oneLine: 'Every other protocol on this page hands you a number and leaves the meaning to a document. OPC UA hands you a node in a graph that points at its own type definition, so a client can walk from a value to what it means without a vendor PDF. The price is a connection sequence with two independent ways to fail before a single value moves.',
+  expand: 'OPC Unified Architecture — IEC 62541 defines a platform-neutral industrial information model and the services that exchange it.',
+  oneLine: 'A pump exposes a speed, a status and a temperature. OPC UA links those variables to the pump and the pump to its type, so a client can browse from a reading back to the machine it describes.',
   facts: [
     ['Standard', 'IEC 62541'],
     ['Model', 'Typed node graph'],
@@ -406,12 +412,12 @@ export const BAS = [
   ],
   diagram: {
     title: 'A typed graph, two handshakes, and a server that pushes',
-    sub: 'Three things distinguish OPC UA from everything above it on this site: the address space describes itself, security is part of connecting rather than something added later, and the normal way to get data is to subscribe rather than to poll.',
+    sub: 'Follow a client from the pump’s address space through a certificate-based connection to a subscription.',
     steps: [
       { label: 'A graph, not a list', caption: 'The address space is nodes joined by typed references. An Objects folder organises a Pump_101 object; that object has components — Speed, Status, Temperature — each a variable node with its own value, data type and engineering unit. Browsing is a graph walk, not an offset calculation.' },
       { label: 'Instances point at types', caption: 'Every instance carries a HasTypeDefinition reference to its type. Follow it and you learn that Pump_101 is a PumpType, and therefore what components it is guaranteed to have. A client written against the type works with every pump on the estate, including ones commissioned after it shipped.' },
-      { label: 'Ask what is on offer', caption: 'A session begins with GetEndpoints. The server lists the endpoint URLs it serves, the security policies and modes it will accept, and the kinds of user token it understands. Nothing is assumed — and if that list contains only None, someone has turned the security off rather than configured it.' },
-      { label: 'Two handshakes, two failures', caption: 'OpenSecureChannel exchanges certificates: each side must already hold the other’s in its trust list, and neither a password nor a username has been mentioned yet. Only then do CreateSession and ActivateSession carry the user identity. These fail separately, and confusing the two costs an afternoon.' },
+      { label: 'Ask what is on offer', caption: 'GetEndpoints returns endpoint URLs, security policies, message security modes and user token types. Choose a combination both applications support.' },
+      { label: 'Two handshakes, two failures', caption: 'For a signed channel, the applications verify each other’s certificates. The client then creates a session and presents the user identity during activation. These checks can fail independently.' },
       { label: 'Subscribe, do not poll', caption: 'The client creates a subscription with a publishing interval, then adds monitored items with their own sampling intervals and deadbands. The server samples, filters and sends only what changed, in Publish responses. Note that the server returns revised intervals — what you asked for is a request, not a setting.' },
       { label: 'Pub/Sub for the wide area', caption: 'Version 1.04 added a broker-based profile: the same typed payload encoded as UADP or JSON, published over MQTT or raw UDP with no session at all. It gives up per-client sessions to gain many-to-many fan-out, and it is how UA data usually reaches a cloud stack rather than another controller.' },
     ],
@@ -462,7 +468,7 @@ export const BAS = [
         <rect x="530" y="168" width="430" height="54" rx="7" fill="var(--dg-panel)" stroke="var(--dg-line)"/>
         <text x="546" y="190" class="dlab-s" fill="var(--brand-600)">3 &#183; CreateSession, ActivateSession</text>
         <text x="546" y="210" class="dlab-s">user identity on top &#8212; a separate rejection</text>
-        <text x="530" y="252" class="dlab-s" fill="var(--status-warning-on-tint)">BadSecurityChecksFailed is a certificate, not a password</text>
+        <text x="530" y="252" class="dlab-s" fill="var(--status-warning-on-tint)">BadSecurityChecksFailed &#183; check channel security</text>
       </g>
 
       <g class="dstep" data-layer="5">
@@ -490,20 +496,22 @@ export const BAS = [
       </g>`),
   },
   how: [
-    { h: 'Self-description is the whole proposition', p: 'A Modbus integration starts with a register map and a spreadsheet. An OPC UA integration starts with a browse. Because every node carries its data type, its engineering unit and a reference to its type definition, a client can build a usable model of a machine it has never seen, and can be written against PumpType rather than against one particular pump. That is the argument for paying the protocol’s complexity cost, and it only pays off if the server author actually modelled their equipment rather than dumping a flat list of tags into the Objects folder — which, it must be said, plenty do.' },
-    { h: 'Security is in the connection sequence, not beside it', p: 'There is no unauthenticated mode that everyone quietly uses in production, the way there is with Modbus or unsecured MQTT. The channel is established with X.509 certificates that both parties must already trust, and the user identity is presented separately once that channel exists. The two layers fail with different status codes, and learning to read them apart — BadSecurityChecksFailed against BadIdentityTokenRejected — is most of what commissioning an OPC UA link consists of.' },
+    { h: 'Browse the model', p: 'A variable has a data type and can include engineering units. Typed references link components and their definitions. A client can use a shared PumpType to understand several pumps, provided the server models those relationships.' },
+    { h: 'Channel security and user identity', p: 'A signed or encrypted channel uses application certificates. A server can also offer a channel with security mode None. User identification is a separate choice, and some endpoints allow anonymous sessions. Check the advertised policies before commissioning.' },
     { h: 'Subscriptions move the filtering to the server', p: 'A monitored item has a sampling interval, a deadband and a queue. The server samples at its own rate, discards values inside the deadband, and only sends what survives, batched into Publish responses at the publishing interval. This is why OPC UA scales to tens of thousands of points where a polling protocol would not: the network carries changes, not readings. Just remember that the server revises the intervals it was asked for and returns the revised numbers, so a client that assumes it got what it requested will silently misreport its own data rate.' },
   ],
   netix: {
-    lead: 'OPC UA is the third adapter in libs/netix-protocol-core, alongside Modbus and BACnet, and it is the one that most often fronts packaged plant — chillers, generators and process skids that ship with a UA server built in.',
+    path: 'driver',
+    role: 'Client and server',
+    lead: 'Browse an OPC UA server, monitor variables or expose selected station points through Core’s own UA server.',
     points: [
-      'proto-opcua implements both sides against async-opcua: a UA server for the simulator and a browsing-and-subscribing client for the republisher. That crate is the one MPL-2.0 dependency in an otherwise Apache-2.0 workspace, deliberately confined to a single crate and recorded in the NOTICE file.',
-      'Browse once, then subscribe. Because the address space carries units and data types, discovered nodes arrive in tag-service already labelled, and the subscription does the change filtering on the server rather than at the gateway — a far better fit for a constrained edge box than polling.',
-      'Certificate trust is a deployment step, not a code step. The gateway’s client certificate has to be in the server’s trust list before anything works, which means it belongs in commissioning alongside the network configuration and not in a debugging session six weeks later.',
+      'Map each variable by NodeId. Check the namespace, data type and status code before treating the display name as a point description.',
+      'Use polling or monitored items. Check the sampling interval the server actually grants, especially for fast-changing values.',
+      'Check application certificate trust and user access separately. The Core server has its own endpoint policies and starts read-only.',
     ],
   },
   gotchas: [
-    { t: 'Two rejections that look identical from a distance', p: 'BadSecurityChecksFailed is a certificate trust problem; BadIdentityTokenRejected is credentials. Changing the password will never fix the first, and no amount of certificate work fixes the second.' },
+    { t: 'Check the failing step', p: 'BadSecurityChecksFailed can indicate a certificate or message security issue. For BadIdentityTokenRejected, check the user token and access settings.' },
     { t: 'The advertised endpoint URL may not resolve', p: 'GetEndpoints returns the URL the server thinks it has, built from its own hostname. Behind NAT or inside a container that hostname means nothing to the client, so discovery succeeds and the connection that follows it fails.' },
     { t: 'NodeIds are not a stable contract', p: 'Numeric NodeIds can be reshuffled by a firmware update. Resolve by browse path or qualified name and cache the NodeId for the life of a session, rather than hard-coding one into configuration.' },
     { t: 'Your sampling interval is a request', p: 'The server returns revised publishing and sampling intervals, and it is free to give you something slower. A client that logs the value it asked for rather than the value it was given will misreport its own freshness.' },
@@ -605,11 +613,13 @@ export const BAS = [
     { h: 'Addressing has three levels, and only two of them are yours', p: 'A commissioned node has a domain, a subnet and a node number. The domain separates logically independent networks that share a cable; within one there are 255 subnets of 127 nodes, so a domain holds a little over 32,000 devices. The 48-bit Neuron ID underneath all of that is a manufacturing identity, not an address — it is used to find a device and assign it a real address, and then largely forgotten.' },
   ],
   netix: {
-    lead: 'A LonWorks estate reaches a NETIX gateway through a translating router, and what that router carries across matters more here than for most protocols.',
+    path: 'driver',
+    role: 'LON/IP channel member',
+    lead: 'Join an EIA-852 channel to read and update LON network variables. Twisted-pair devices need a compatible IP router.',
     points: [
-      'The usual bridge is a LON-to-BACnet router that presents each node’s network variables as BACnet objects on a BACnet/IP network, which the bacnet-ip driver in gateway-drivers then discovers exactly as it would a native controller.',
-      'The bindings do not survive the translation. What arrives is a point list; the peer-to-peer relationships that actually run the building are invisible from the NETIX side. A loop can be working perfectly while the cloud view shows a value that nothing appears to be driving — check the bindings in the LNS database before treating that as a fault.',
-      'SNVT typing survives only if the router was configured to carry it. Done properly, an analog object arrives with its units already correct; done lazily, you get raw counts and you are back to annotating tags by hand in tag-service, the same loss described on the M-Bus page.',
+      'Join through a configuration server or a static member list. Confirm the router advertises the subnet that contains the field node.',
+      'Browse the node’s variables and check direction, index and standard network variable type (SNVT). The type determines how to interpret the bytes.',
+      'Use a LON commissioning tool for domain, address and binding changes. Reading a variable does not tell you every peer bound to it.',
     ],
   },
   gotchas: [
@@ -722,11 +732,13 @@ export const BAS = [
     { h: 'Bus-powered, and that is a design constraint too', p: 'The same pair carries roughly 29 V, and a device draws its operating current from it. That is why a KNX switch needs no local supply and why a line has a power budget as real as its device count. It also means the bus stays alive through a lighting-circuit failure, which is exactly what you want from the network that is supposed to tell you the lighting circuit failed.' },
   ],
   netix: {
-    lead: 'Like LON, KNX reaches a NETIX gateway through a KNX/IP gateway configured by hand, and the quality of that hand-configuration is the whole story.',
+    path: 'driver',
+    role: 'KNXnet/IP client',
+    lead: 'Use KNXnet/IP tunnelling through an interface or multicast routing through IP routers.',
     points: [
-      'The usual bridge presents selected group addresses as BACnet objects or Modbus registers, picked up by the bacnet-ip or modbus-rtu / modbus-tcp drivers in gateway-drivers. Only the group addresses somebody chose to expose exist as far as NETIX is concerned.',
-      'That mapping has to come from the ETS project, because nothing else knows what 1/2/3 means. Ask for the .knxproj file rather than a spreadsheet someone transcribed — the transcription is where wrong units and stale group addresses get introduced, and neither shows up as an error.',
-      'The DPT is lost in the same way M-Bus loses its DIF/VIF: a DPT 9.001 temperature arrives as a bare number and the unit has to be re-entered as tag metadata in tag-service. Get the DPT wrong at the gateway and the value still arrives, still looks reasonable, and is wrong.',
+      'Use a tunnel for a connection to one interface. For routing, check that the selected network carries the KNX multicast group.',
+      'Import group addresses from an ETS export and verify the datapoint types. Two bytes can encode a temperature or a counter.',
+      'Map the feedback address separately when the actuator reports state on a different group. Check for actual feedback after a write. This driver uses UDP and does not implement KNX IP Secure.',
     ],
   },
   gotchas: [

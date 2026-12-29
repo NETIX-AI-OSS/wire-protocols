@@ -96,11 +96,13 @@ export const FIELD = [
     { h: 'It refuses to die because it does not need to', p: 'You rarely see RS-232 on consumer devices now, but it is still everywhere in industrial machines, factory equipment, old scientific instruments and point-of-sale terminals. Equipment built decades ago works, so it was never replaced — and a USB-to-RS-232 adapter bridges it to a modern laptop for a few pounds.' },
   ],
   netix: {
-    lead: 'RS-232 is a commissioning and legacy-integration protocol in NETIX deployments. It is rarely the production data path, but it is often the only way into a piece of equipment nobody wants to replace.',
+    path: 'hardware',
+    role: 'Serial transport',
+    lead: 'NETIX Core can poll a compatible VELOX fire panel over RS-232 or through a transparent serial-to-TCP gateway.',
     points: [
-      'Serial-attached meters and controllers reach a gateway through a USB-to-RS-232 adapter, with the driver publishing to local Mosquitto exactly as a native driver would.',
-      'On site, always confirm three things separately: the electrical standard (RS-232 vs RS-485), the frame settings (baud, parity, stop bits), and the application protocol on top (usually Modbus RTU).',
-      'A device advertised as "Modbus serial" tells you nothing about the wiring. Ask which one it is before ordering the cable.',
+      'Use the panel’s documented port settings. Check the serial interface and framing separately from the panel address.',
+      'A transparent gateway handles serial timing and framing on the cable. The panel protocol still runs end to end.',
+      'Verify panel and firmware compatibility before relying on reported events. Control commands are disabled by default.',
     ],
   },
   gotchas: [
@@ -208,11 +210,13 @@ export const FIELD = [
     { h: 'A bus, not a link', p: 'The same two wires carry every device. That makes it cheap to extend an installation, and it makes termination and topology matter: a linear run with 120 Ω at each far end behaves; a star or a mid-run terminator produces reflections that look exactly like a failing device.' },
   ],
   netix: {
-    lead: 'RS-485 is the physical layer most NETIX gateway installations actually meet. When a site says it has a Modbus network, this pair of wires is almost always what is under the label.',
+    path: 'hardware',
+    role: 'Serial transport',
+    lead: 'NETIX Core uses RS-485 for Modbus RTU and BACnet MS/TP. Each trunk needs the matching protocol driver.',
     points: [
-      'A gateway running gateway-drivers polls Modbus RTU over RS-485 and republishes each register as a point on local Mosquitto under netix/, which is bridged up to data-service.',
-      'Distinguish carefully: RS-485 is the copper highway, Modbus is the language spoken on it. They are separate choices and the pages are separate for a reason.',
-      'Commissioning order that saves days: confirm A/B polarity, then termination, then baud and parity, then unit IDs. Every one of those failures presents as "the device does not answer".',
+      'Assign each trunk its own serial port. The same connector can carry two entirely different framing and arbitration schemes.',
+      'On Modbus RTU, check unit IDs and that a single client runs the poll cycle. On MS/TP, check the local MAC address and token rotation.',
+      'If errors affect both protocols on different jobs using the same adapter, check polarity, termination and transmit turnaround before changing point definitions.',
     ],
   },
   gotchas: [
@@ -351,11 +355,13 @@ export const FIELD = [
     { h: 'Simplicity is why it survived', p: 'The specification is short enough to implement in an afternoon on an 8-bit microcontroller, and it is completely open with no licensing body to pay. That combination is why almost every industrial sensor, power meter and automated valve on earth still speaks Modbus today, four decades after it was written for PLCs.' },
   ],
   netix: {
-    lead: 'Modbus is a first-class citizen in the NETIX edge stack: it is one of the two protocol adapters implemented in the shared Rust crates, and it is the most common thing a new gateway is pointed at.',
+    path: 'driver',
+    role: 'RTU and TCP client, TCP server',
+    lead: 'Poll serial RTU, RTU over a transparent TCP link or Modbus TCP. The server exposes station points over Modbus TCP.',
     points: [
-      'proto-modbus in libs/netix-protocol-core provides the adapter that gateway drivers, simulators and republishers all build on, so the same implementation is exercised in test and in production.',
-      'Each polled register becomes a tag in tag-service and a point published under netix/ on the gateway’s Mosquitto, bridged up to data-service — the register map is where a deployment’s tag catalogue actually comes from.',
-      'Poll budget is the design constraint nobody plans for: one master, sequential requests, and a serial line. Two hundred registers at 9600 baud is a slow loop, and it caps how fresh the cloud data can possibly be.',
+      'Choose the framing first. A serial tunnel carries the RTU frame and CRC. A Modbus TCP device expects a transaction header instead.',
+      'Map unit ID, table and address, then check the 16-, 32- or 64-bit type, byte and word order, and scale against a known reading. A register pair can represent one point.',
+      'The TCP server supports explicit register maps. Newer edge builds add automatic mapping, per-device unit IDs and Read Device Identification (function 43, MEI 14).',
     ],
   },
   gotchas: [
@@ -469,11 +475,13 @@ export const FIELD = [
     { h: 'Two roles, cleanly separated', p: 'Masters own the token and initiate; slaves are I/O devices that only ever respond. This keeps the deterministic guarantee intact, because a slave can never inject unscheduled traffic. It also means adding I/O does not change the timing analysis, while adding a master does.' },
   ],
   netix: {
-    lead: 'Profibus reaches a NETIX gateway through the controller that already owns the segment: the PLC exposes the process data over Modbus TCP or BACnet, and the gateway takes it from there rather than joining the ring.',
+    path: 'converter',
+    role: 'External conversion',
+    lead: 'NETIX Core reads Profibus data through a PLC or converter that exposes a supported protocol such as Modbus TCP or OPC UA.',
     points: [
-      'The usual integration point is the PLC that terminates the segment; where no PLC is in the path, a Profibus-to-Modbus protocol gateway appliance in front of the NETIX gateway does the same job.',
-      'That boundary is deliberate. Joining a deterministic control network with a polling gateway risks the timing guarantee the plant was engineered around.',
-      'Either way, ask for the GSD files and the PLC’s data-block map early. That mapping is what turns a Profibus slave’s process image into named tags, and reconstructing it from a live scan afterwards is far slower.',
+      'The existing Profibus master continues to manage the segment. Configure Core for the interface on the other side of the converter.',
+      'Check the exported variables against the PLC mapping. The converter determines which values, units and diagnostic bits reach Core.',
+      'Test how the converter reports a missing slave. A successful read of a cached register can conceal a field fault.',
     ],
   },
   gotchas: [
@@ -683,11 +691,13 @@ export const FIELD = [
     { h: 'Differential signalling, borrowed from the fieldbus world', p: 'D+ and D− carry the same mirrored-pair trick that makes RS-485 work, which is what lets USB run at gigabit rates over consumer-grade cable while delivering power on the other pins. USB did not invent it — the industrial world had been shipping it for over a decade by 1996.' },
   ],
   netix: {
-    lead: 'USB is the workhorse of NETIX field commissioning: it is how a laptop reaches serial equipment, and how a gateway reaches devices that have no network interface of their own.',
+    path: 'hardware',
+    role: 'Host adapter',
+    lead: 'NETIX Core uses USB serial adapters for field wiring. Apps can also use permitted USB devices on supported hosts.',
     points: [
-      'USB-to-RS-485 and USB-to-RS-232 adapters are the standard way a gateway or a commissioning laptop attaches to legacy field equipment.',
-      'On Linux gateways, bind adapters by stable device path rather than /dev/ttyUSB0 — enumeration order changes across reboots and silently reassigns which bus a driver polls.',
-      'USB power budgets bite on gateway hardware: several bus-powered adapters on one Raspberry Pi-class board can brown out under load, presenting as random driver dropouts.',
+      'Choose the electrical interface to suit the equipment. USB-to-RS-232 and USB-to-RS-485 adapters can look identical to the host.',
+      'Prefer a stable serial identifier on Linux. A reboot can change the order in which the host assigns port numbers.',
+      'Verify the device is visible to the node and that its driver or app has permission to open it.',
     ],
   },
   gotchas: [

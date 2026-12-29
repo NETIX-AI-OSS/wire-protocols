@@ -104,11 +104,13 @@ export const NET_A = [
     { h: 'An address identifies a location, not a device', p: 'An IP address is a numerical label identifying a device on a network, exactly like a home address identifies a house on a street — and like a street address, it describes where something is rather than what it is. Move the device and the address changes, which is the root of every mobility and NAT complication that followed.' },
   ],
   netix: {
-    lead: 'IP is the boundary between the two halves of a NETIX deployment. Everything below the gateway is fieldbus; everything above it is IP, and the gateway is the translation point.',
+    path: 'network',
+    role: 'Field and uplink networks',
+    lead: 'NETIX Core can use separate interfaces for local equipment and outbound platform connections.',
     points: [
-      'Gateways sit on customer networks with addresses the customer controls, which is why gateway-tunnel exists: outbound connections through an frp relay rather than inbound reachability that would require the customer to open firewall ports.',
-      'Field-side devices generally have no IP address at all — a Modbus unit ID is not an address in this sense, and cannot be routed to. Everything they say reaches the cloud because the gateway republishes it.',
-      'When a site reports "the gateway is offline", separate the layers before debugging: link, IP reachability, then MQTT session. They fail differently and the symptoms overlap.',
+      'Bind field traffic to the interface that reaches the controllers. Check the selected address and subnet, especially on a node with several network cards.',
+      'A Modbus TCP endpoint may serve several unit IDs. A BACnet router may reach several network numbers. Keep these identifiers separate from IP addresses.',
+      'Check local polling and outbound connectivity independently. A failed internet route can leave the station collecting readings normally.',
     ],
   },
   gotchas: [
@@ -214,11 +216,13 @@ export const NET_A = [
     { h: 'Two different back-pressure systems', p: 'Flow control and congestion control are frequently confused. The window advertised by the receiver protects the receiver’s buffer; the congestion window the sender computes protects the network. The sender obeys whichever is smaller, and only the second one reacts to packet loss.' },
   ],
   netix: {
-    lead: 'TCP carries almost everything above the gateway in a NETIX deployment, and its guarantee is exactly why the stack is built this way — MQTT, HTTP and the service-to-service traffic all inherit it.',
+    path: 'network',
+    role: 'Stream transport',
+    lead: 'Modbus TCP, OPC UA TCP and MQTT each use TCP connections with their own message boundaries and recovery rules.',
     points: [
-      'MQTT runs over TCP, which is why a gateway can lose connectivity for minutes and resume without losing buffered telemetry: the retry is at the MQTT session layer, and the byte stream underneath is already reliable.',
-      'The handshake cost is real on constrained links. A gateway on a metered cellular connection should hold one long-lived MQTT session rather than reconnecting per publish.',
-      'When debugging a slow API path, separate connection setup from transfer. A slow TLS handshake and a slow response look identical in a wall-clock timing, and the fixes are unrelated.',
+      'For Modbus TCP, match the transaction ID in the response. A TCP acknowledgement alone says nothing about a register write.',
+      'The MQTT gateway session can reconnect after a link failure. Core buffers telemetry separately, with limits on age and storage.',
+      'An HTTPS Fleet request and a broker session can fail independently. Check the connection used by the feature that stopped updating.',
     ],
   },
   gotchas: [
@@ -336,11 +340,13 @@ export const NET_A = [
     { h: 'Connectionless changes server economics', p: 'With no per-connection state to hold, a single socket can serve enormous numbers of clients. That is why DNS resolvers, game servers and telemetry collectors reach for UDP: the state a TCP server must keep for each peer is itself the scaling limit.' },
   ],
   netix: {
-    lead: 'UDP appears in NETIX deployments mostly underneath other things — but where it does appear directly, it is because the data is worth less than the delay.',
+    path: 'network',
+    role: 'Datagram transport',
+    lead: 'NETIX Core uses UDP for BACnet/IP, KNXnet/IP, LON/IP and SNMP. Their discovery and reply paths differ.',
     points: [
-      'BACnet/IP, one of the two protocol families in the NETIX protocol core, runs over UDP — including the broadcast discovery that BBMD forwarding exists to work around across subnets.',
-      'Metrics and traces from gateways and services use UDP-based OTLP paths where a dropped sample is preferable to back-pressure on the thing being measured.',
-      'The rule of thumb across the stack: telemetry that is sampled continuously can tolerate loss; commands and configuration cannot. Control-tag writes go over TCP paths, always.',
+      'BACnet/IP Who-Is broadcasts stay on their local subnet unless the BACnet network is set up to forward them.',
+      'KNX routing uses multicast. A working unicast tunnel tests a different path from a routed telegram.',
+      'An SNMP agent can answer polls even when its notifications never reach Core. Verify the receiver interface and destination separately.',
     ],
   },
   gotchas: [
@@ -369,8 +375,8 @@ export const NET_A = [
     steps: [
       { label: 'The query', caption: 'Your device asks its configured resolver — usually your ISP’s, your router’s, or a public one. The stub resolver on your machine does almost nothing itself; it delegates the whole problem in one question.' },
       { label: 'Cache first', caption: 'The resolver checks its cache. If it has a valid answer it returns it immediately and the rest of this diagram never happens. In practice this is the overwhelming majority of lookups, which is what keeps the root servers survivable.' },
-      { label: 'Ask the root', caption: 'On a miss, the resolver asks a root server. The root does not know the answer and does not pretend to — it replies with a referral: here are the nameservers for .dev. Thirteen root server addresses serve the entire internet, anycast to hundreds of physical sites.' },
-      { label: 'Ask the TLD', caption: 'The .dev servers likewise refuse to answer directly. They return the nameservers that were registered as authoritative for the domain. Each step narrows the question rather than solving it.' },
+      { label: 'Ask the root', caption: 'With no cached referral, the resolver asks a root server. It returns the nameservers for .com. The thirteen root server names represent many physical sites reached by anycast.' },
+      { label: 'Ask the TLD', caption: 'The .com servers likewise refuse to answer directly. They return the nameservers that were registered as authoritative for the domain. Each step narrows the question rather than solving it.' },
       { label: 'Authoritative answer', caption: 'Finally the domain’s own nameserver returns the actual record — the address, and a TTL saying how long it may be reused. This is the only server in the chain that holds the truth.' },
       { label: 'Cache and reuse', caption: 'The resolver stores the answer for the TTL and returns it. Every subsequent lookup for that name, from any client it serves, is answered from memory. The cold path costs several round trips and can run to hundreds of milliseconds; warm, it is a memory lookup, and it stays warm for hours.' },
     ],
@@ -386,7 +392,7 @@ export const NET_A = [
 
       <g class="dstep" data-layer="1">
         <path d="M190,166 H282" class="dwire" stroke="var(--dg-a)" marker-end="url(#dn-b)"/>
-        <text x="236" y="156" class="dlab-s" text-anchor="middle" fill="var(--dg-a)">A? netixai.dev</text>
+        <text x="236" y="156" class="dlab-s" text-anchor="middle" fill="var(--dg-a)">A? example.com</text>
       </g>
 
       <g class="dstep" data-layer="2">
@@ -404,25 +410,25 @@ export const NET_A = [
         <text x="615" y="78" class="dlab-s" text-anchor="middle">13 anycast sets</text>
         <path d="M430,158 L532,80" class="dwire" stroke="var(--dg-d)" marker-end="url(#dn-p)"/>
         <path d="M540,92 L436,166" class="dwire" stroke="var(--text-tertiary)" stroke-dasharray="4 3" marker-end="url(#dn-s)"/>
-        <text x="700" y="62" class="dlab-s" fill="var(--text-tertiary)">&#8220;ask the .dev servers&#8221;</text>
+        <text x="700" y="62" class="dlab-s" fill="var(--text-tertiary)">&#8220;ask the .com servers&#8221;</text>
       </g>
 
       <g class="dstep" data-layer="4">
         <rect x="540" y="150" width="150" height="46" rx="8" fill="var(--dg-surface)" stroke="var(--dg-line)"/>
-        <text x="615" y="170" class="dlab-b" text-anchor="middle">.dev TLD</text>
+        <text x="615" y="170" class="dlab-b" text-anchor="middle">.com TLD</text>
         <text x="615" y="186" class="dlab-s" text-anchor="middle">registry</text>
         <path d="M430,170 H532" class="dwire" stroke="var(--dg-d)" marker-end="url(#dn-p)"/>
         <path d="M540,186 H438" class="dwire" stroke="var(--text-tertiary)" stroke-dasharray="4 3" marker-end="url(#dn-s)"/>
-        <text x="700" y="176" class="dlab-s" fill="var(--text-tertiary)">&#8220;ask ns1.netixai.dev&#8221;</text>
+        <text x="700" y="176" class="dlab-s" fill="var(--text-tertiary)">&#8220;ask ns1.example.com&#8221;</text>
       </g>
 
       <g class="dstep" data-layer="5">
         <rect x="540" y="258" width="150" height="46" rx="8" fill="var(--brand-100)" stroke="var(--brand-500)"/>
         <text x="615" y="278" class="dlab-b" text-anchor="middle" fill="var(--brand-700)">Authoritative</text>
-        <text x="615" y="294" class="dlab-s" text-anchor="middle" fill="var(--brand-700)">ns1.netixai.dev</text>
+        <text x="615" y="294" class="dlab-s" text-anchor="middle" fill="var(--brand-700)">ns1.example.com</text>
         <path d="M430,192 L532,266" class="dwire" stroke="var(--dg-d)" marker-end="url(#dn-p)"/>
         <path d="M540,296 L436,200" class="dwire" stroke="var(--brand-600)" marker-end="url(#dn-n)"/>
-        <text x="700" y="284" class="dlab-s" fill="var(--brand-600)">A 20.31.44.9 &#183; TTL 300</text>
+        <text x="700" y="284" class="dlab-s" fill="var(--brand-600)">A 192.0.2.9 &#183; TTL 300</text>
         <text x="700" y="304" class="dlab-s" fill="var(--text-tertiary)">the only server that actually knows</text>
       </g>
 
@@ -449,11 +455,13 @@ export const NET_A = [
     { h: 'Plaintext by default, and that has consequences', p: 'The queries are small and fast partly because nothing is encrypted, which means your internet provider — and anyone on the path — can see every domain you look up, even when the traffic that follows is HTTPS. DNS over HTTPS was developed to fix this by hiding queries inside ordinary web traffic.' },
   ],
   netix: {
-    lead: 'DNS is quietly load-bearing in NETIX deployments, and it fails in ways that look like other problems entirely.',
+    path: 'network',
+    role: 'Host name resolution',
+    lead: 'A NETIX Core node may need to resolve different host names for its broker, Fleet link and local servers.',
     points: [
-      'Gateways resolve their broker and API endpoints by name, so a site with a captive or misconfigured resolver produces "gateway offline" symptoms that have nothing to do with the gateway.',
-      'In-cluster service discovery is DNS too. A stage service pointed at a name that only resolves in one namespace fails identically to a service that is genuinely down.',
-      'TTL is a deployment tool: shortening it before a planned endpoint migration, and restoring it afterwards, is the difference between a cutover measured in minutes and one measured in days.',
+      'Test names from the node’s own network. The operator’s laptop may use a different resolver or search domain.',
+      'Check which address the name returns after a network change and whether the node has a route to it.',
+      'If a name resolves but TLS fails, check the certificate against the configured host name. Connecting by raw address changes that check.',
     ],
   },
   gotchas: [

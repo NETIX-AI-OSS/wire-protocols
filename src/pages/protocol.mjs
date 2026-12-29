@@ -23,10 +23,10 @@ export function protocolPage(s) {
   const warns = s.gotchas.map((g) => `
           <div class="warn-i">${ICON.alert}<div><b>${esc(g.t)}</b><span class="sm">${esc(g.p)}</span></div></div>`).join('');
 
-  // Only protocols NETIX carries — directly or through a converter — get a deployment note.
+  // Keep deployment details separate from the protocol reference.
   const netix = !s.netix ? '' : `
-      <section class="netix">
-        <div class="netix-h">${ICON.node}<span class="over">In a NETIX deployment</span></div>
+      <section class="netix" id="netix">
+        <div class="netix-h">${ICON.node}<a class="over" href="${up}netix-core/">NETIX Core</a><span class="over">&middot; ${esc(s.netix.role)}</span></div>
         <p>${esc(s.netix.lead)}</p>
         <ul>${s.netix.points.map((p) => `
           <li>${esc(p)}</li>`).join('')}

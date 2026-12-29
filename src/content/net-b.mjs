@@ -1,5 +1,13 @@
 const SVG = (h, body) => `<svg class="dgm" viewBox="0 0 1000 ${h}" width="100%" role="img" aria-hidden="true">${body}</svg>`;
 
+// One commissioned point, shared with the Core compatibility guide.
+const meterTopic = 'netix/gw-04/meter-12/telemetry';
+const point = 'gw-04.meter-12.active_power';
+export const METER = {
+  topic: `${meterTopic}/${point}`,
+  payload: { ts: '2026-12-01T09:30:00.000Z', point, value: 41.8, unit: 'kW', quality: 'good' },
+};
+
 export const NET_B = [
 /* ============================== HTTP ============================== */
 {
@@ -29,7 +37,7 @@ export const NET_B = [
         <rect x="70" y="44" width="400" height="128" rx="8" fill="var(--dg-surface)" stroke="var(--dg-line)"/>
         <text x="86" y="66" class="dlab-s" fill="var(--text-tertiary)">request</text>
         <text x="86" y="92" class="dlab-b" fill="var(--dg-a)">GET /api/tag/?asset=412 HTTP/1.1</text>
-        <text x="86" y="116" class="dlab-s">Host: api.netixai.dev</text>
+        <text x="86" y="116" class="dlab-s">Host: api.example.com</text>
         <text x="86" y="136" class="dlab-s">Accept: application/json</text>
         <text x="86" y="156" class="dlab-s">Authorization: Bearer &#8230;</text>
       </g>
@@ -108,11 +116,13 @@ export const NET_B = [
     { h: 'Three versions, one semantic model', p: 'HTTP/2 and HTTP/3 changed the wire format completely — binary framing, header compression, a different transport — while keeping methods, headers and status codes identical. An application written against HTTP/1.1 semantics runs unchanged over HTTP/3, which is why adoption could happen at the infrastructure layer.' },
   ],
   netix: {
-    lead: 'HTTP is the contract layer of the NETIX platform. Every backend service publishes an OpenAPI schema, and every frontend consumes a client generated from it — so the protocol is where the cross-repo contract is actually enforced.',
+    path: 'driver',
+    role: 'HTTP client and local API',
+    lead: 'NETIX Core maps JSON, XML or CSV responses to points. Its local API and browser console are served over HTTPS by default.',
     points: [
-      'Django REST Framework services generate OpenAPI schemas with drf-spectacular; the schema-sync tooling copies each into its mapped consumers and regenerates their clients, so a changed endpoint is a tracked, checkable event rather than a surprise.',
-      'Error payloads are normalised across services to a single envelope shape, so a frontend can render a 400 from any service without service-specific handling.',
-      'Status codes carry real operational meaning here: a 403 stays in-app while a 401 triggers reauthentication, and the shared client library encodes that distinction once rather than per app.',
+      'Configure a request for the endpoint and select the field for each point. Check units and conversions against a sample response.',
+      'For a writable endpoint, configure the method and request body, then select the response field that confirms the write. A successful HTTP status alone cannot verify the equipment state.',
+      'The local console uses server-sent events (SSE) to watch points. REST and Model Context Protocol (MCP) clients can also work with the station under their assigned permissions.',
     ],
   },
   gotchas: [
@@ -208,11 +218,13 @@ export const NET_B = [
     { h: 'It is now the floor, not a feature', p: 'HTTPS is the absolute minimum standard for any site handling user data, and browsers now treat plain HTTP as an anomaly to warn about rather than a normal option. Several browser capabilities — service workers, geolocation, HTTP/2 in practice — are simply unavailable without it.' },
   ],
   netix: {
-    lead: 'Every external NETIX surface is HTTPS-terminated at the ingress, and certificate and CORS problems are among the most common causes of a failure that presents to a user as something else entirely.',
+    path: 'network',
+    role: 'Console and Fleet link',
+    lead: 'NETIX Core serves its local console over HTTPS and can open a separate outbound HTTPS link to the NETIX AI Platform.',
     points: [
-      'TLS terminates at the ingress; internal service-to-service traffic runs behind it. That boundary is why an internal service can be healthy while every browser request fails.',
-      'A browser reporting a CORS error is frequently not a CORS problem at all — a 503 from a wedged upstream, or a preflight rejected for a missing allowed header, both surface in the console as CORS.',
-      'When adding a new frontend origin, the allowed-origin list is application configuration, not ingress configuration. Changing the wrong layer produces a fix that appears to do nothing.',
+      'Check the node certificate against the name operators use. A browser must trust the certificate even on a site with no internet access.',
+      'Where enabled, Fleet uses the outbound link for reports, configuration backups and live watches. The node can pick up commands by long polling.',
+      'Gateway enrolment can also use HTTPS. A working MQTT gateway session alone does not grant remote management access.',
     ],
   },
   gotchas: [
@@ -227,24 +239,24 @@ export const NET_B = [
 {
   slug: 'MQTT', h: 2320,
   expand: 'Message Queuing Telemetry Transport — created in 1999 by Andy Stanford-Clark of IBM and Arlen Nipper of Arcom to monitor oil pipelines over satellite links that were expensive, unreliable, and attached to devices with almost no processing power.',
-  oneLine: 'MQTT was built for a world HTTP was never designed for. Devices publish to a central broker; other devices subscribe and receive only what they care about; nobody talks directly to anyone. Its fixed header is two bytes, against hundreds of bytes of headers on every HTTP request.',
+  oneLine: 'An electricity meter publishes one reading to a broker. A dashboard, a recorder and an alarm rule can all receive it without asking the meter to send it three times.',
   facts: [
     ['Model', 'Publish / subscribe'],
     ['Transport', 'TCP (or TLS)'],
-    ['Fixed header', '2 bytes'],
+    ['Fixed header', '2–5 bytes'],
     ['QoS', '0, 1, 2'],
     ['Topics', 'Hierarchical, wildcards'],
   ],
   diagram: {
     title: 'A broker, a topic tree, and three delivery guarantees',
-    sub: 'The topic tree below is a real NETIX gateway shape: drivers publish under netix/, and everything upstream subscribes rather than polls.',
+    sub: 'A NETIX Core node publishes a mapped power reading. Three example subscribers select the same message using different filters.',
     steps: [
       { label: 'The 1999 problem', caption: 'Remote desert pipeline sensors, satellite links charged by the byte, links that dropped constantly, and controllers with kilobytes of memory. A protocol that assumed a reliable, cheap, always-on connection was not usable — so they wrote one that assumed the opposite.' },
-      { label: 'Broker in the middle', caption: 'Devices never address each other. A publisher sends to the broker and a subscriber receives from the broker, so neither needs to know the other exists, be online at the same time, or be reachable from the internet. That decoupling is the whole architecture.' },
-      { label: 'Publish to a topic', caption: 'A message carries a topic string rather than a recipient. A Modbus driver reading a power meter publishes to a path describing what the value is — the driver has no idea who, if anyone, is listening.' },
-      { label: 'Subscribe with wildcards', caption: 'Subscribers ask for topic patterns. A plus matches one level, a hash matches everything below. The cloud bridge takes netix/# and forwards the lot; a dashboard takes one meter; an alarm rule takes one point across every gateway.' },
-      { label: 'Quality of service', caption: 'QoS 0 sends once and forgets. QoS 1 retries until acknowledged, so a message may arrive twice. QoS 2 does a four-part exchange guaranteeing exactly once. Higher is not better — it is more round trips, and a temperature sample resent late is worth less than the next one.' },
-      { label: 'Two bytes', caption: 'The MQTT fixed header is two bytes, and a keepalive is exactly that. A PUBLISH adds only its topic and payload — no header block, no re-sent authentication, no re-negotiated connection. On a metered cellular or satellite link with a thousand points sampled every ten seconds, that difference is the entire operating cost of the deployment.' },
+      { label: 'Broker in the middle', caption: 'Publishers and subscribers each connect to the broker. It checks permissions and matches incoming messages to subscriptions.' },
+      { label: 'Publish to a topic', caption: 'The gateway publishes a JSON sample on a topic with five levels. They identify the root, gateway, driver, telemetry branch and exported point name. The payload includes a timestamp, point name, value, quality and optional unit.' },
+      { label: 'Subscribe with wildcards', caption: 'A plus matches one level. A final hash matches any number of levels. The recorder asks for the whole gateway, the dashboard for this driver’s telemetry and the alarm rule for one exact point.' },
+      { label: 'Quality of service', caption: 'QoS 0 sends once. QoS 1 waits for acknowledgement and can deliver duplicates. QoS 2 uses a four-part exchange for exactly-once delivery between two MQTT peers. The broker handles the subscriber hop separately.' },
+      { label: 'Packet size', caption: 'A PINGREQ fits in two bytes. A PUBLISH adds a topic and payload. Its Remaining Length field grows once the rest of the packet exceeds 127 bytes, so a long topic can change the header size too.' },
     ],
     svg: SVG(430, `
       <g class="dstep" data-hl="1">
@@ -256,8 +268,8 @@ export const NET_B = [
       <g class="dstep" data-layer="2">
         <rect x="410" y="176" width="180" height="64" rx="10" fill="#196796"/>
         <text x="500" y="202" class="dlab-b" text-anchor="middle" fill="#ffffff">Broker</text>
-        <text x="500" y="222" class="dlab-s" text-anchor="middle" fill="#c7ddec">Mosquitto</text>
-        <text x="500" y="264" class="dlab-s" text-anchor="middle" fill="var(--text-tertiary)">publishers and subscribers never learn about each other</text>
+        <text x="500" y="222" class="dlab-s" text-anchor="middle" fill="#c7ddec">MQTT over TLS</text>
+        <text x="500" y="264" class="dlab-s" text-anchor="middle" fill="var(--text-tertiary)">The broker matches each topic to subscriptions</text>
       </g>
 
       <g class="dstep" data-layer="3">
@@ -266,16 +278,16 @@ export const NET_B = [
           <rect x="70" y="166" width="150" height="34" rx="6"/>
           <rect x="70" y="212" width="150" height="34" rx="6"/>
         </g>
-        <text x="145" y="141" class="dlab-s" text-anchor="middle">Modbus driver</text>
-        <text x="145" y="187" class="dlab-s" text-anchor="middle">BACnet driver</text>
-        <text x="145" y="233" class="dlab-s" text-anchor="middle">1-Wire driver</text>
+        <text x="145" y="141" class="dlab-s" text-anchor="middle">Core &#183; gw-04</text>
+        <text x="145" y="187" class="dlab-s" text-anchor="middle">Core &#183; gw-05</text>
+        <text x="145" y="233" class="dlab-s" text-anchor="middle">Core &#183; gw-06</text>
         <g stroke="var(--dg-a)" class="dwire">
           <path d="M220,137 L402,190" marker-end="url(#mq-b)"/>
           <path d="M220,183 L402,200" marker-end="url(#mq-b)"/>
           <path d="M220,229 L402,214" marker-end="url(#mq-b)"/>
         </g>
-        <rect x="240" y="90" width="450" height="24" rx="5" fill="var(--brand-100)"/>
-        <text x="256" y="107" class="dlab-s" fill="var(--brand-700)">PUBLISH netix/gw-04/meter-12/active_power &#8594; 41.8</text>
+        <rect x="240" y="90" width="520" height="24" rx="5" fill="var(--brand-100)"/>
+        <text x="256" y="107" class="dlab-s" fill="var(--brand-700)">PUBLISH ${METER.topic} &#8594; ${METER.payload.value} ${METER.payload.unit}</text>
       </g>
 
       <g class="dstep" data-layer="4">
@@ -284,18 +296,18 @@ export const NET_B = [
           <rect x="780" y="166" width="180" height="34" rx="6"/>
           <rect x="780" y="212" width="180" height="34" rx="6"/>
         </g>
-        <text x="870" y="141" class="dlab-s" text-anchor="middle">Cloud bridge</text>
-        <text x="870" y="187" class="dlab-s" text-anchor="middle">Local dashboard</text>
+        <text x="870" y="141" class="dlab-s" text-anchor="middle">Recorder</text>
+        <text x="870" y="187" class="dlab-s" text-anchor="middle">Dashboard</text>
         <text x="870" y="233" class="dlab-s" text-anchor="middle">Alarm engine</text>
         <g stroke="var(--dg-d)" class="dwire">
           <path d="M598,190 L772,137" marker-end="url(#mq-p)"/>
           <path d="M598,202 L772,183" marker-end="url(#mq-p)"/>
           <path d="M598,214 L772,229" marker-end="url(#mq-p)"/>
         </g>
-        <text x="608" y="292" class="dlab-s" fill="var(--dg-d)">netix/#</text>
-        <text x="608" y="308" class="dlab-s" fill="var(--dg-d)">netix/gw-04/meter-12/+</text>
-        <text x="608" y="324" class="dlab-s" fill="var(--dg-d)">netix/+/+/temperature</text>
-        <text x="608" y="276" class="dlab-s" fill="var(--text-tertiary)">subscriptions</text>
+        <text x="580" y="292" class="dlab-s" fill="var(--dg-d)">netix/gw-04/#</text>
+        <text x="580" y="308" class="dlab-s" fill="var(--dg-d)">${meterTopic}/+</text>
+        <text x="580" y="324" class="dlab-s" fill="var(--dg-d)">${METER.topic}</text>
+        <text x="580" y="276" class="dlab-s" fill="var(--text-tertiary)">Subscriptions in the same order as above</text>
       </g>
 
       <g class="dstep" data-layer="5">
@@ -315,13 +327,13 @@ export const NET_B = [
 
       <g class="dstep" data-layer="6">
         <line x1="600" y1="340" x2="600" y2="428" stroke="var(--dg-line-soft)"/>
-        <text x="628" y="350" class="dlab-b">Header overhead</text>
-        <text x="628" y="376" class="dlab-s">HTTP</text>
-        <rect x="700" y="364" width="248" height="16" rx="3" fill="#8096a3"/>
-        <text x="628" y="400" class="dlab-s">MQTT</text>
-        <rect x="700" y="388" width="10" height="16" rx="2" fill="#196796"/>
-        <text x="722" y="401" class="dlab-s" fill="var(--brand-600)">2-byte fixed header</text>
-        <text x="628" y="424" class="dlab-s" fill="var(--text-tertiary)">1,000 points &#215; every 10 s on a metered link = the bill</text>
+        <text x="628" y="350" class="dlab-b">Fixed header &#183; 2 to 5 bytes</text>
+        <rect x="628" y="366" width="106" height="28" rx="4" fill="var(--brand-100)"/>
+        <rect x="740" y="366" width="216" height="28" rx="4" fill="var(--dg-panel)"/>
+        <text x="681" y="384" class="dlab-s" text-anchor="middle" fill="var(--brand-700)">Type + flags</text>
+        <text x="848" y="384" class="dlab-s" text-anchor="middle">Remaining Length</text>
+        <text x="681" y="412" class="dlab-s" text-anchor="middle">1 byte</text>
+        <text x="848" y="412" class="dlab-s" text-anchor="middle">1 to 4 bytes</text>
       </g>
       <defs>
         <marker id="mq-b" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0072b2"/></marker>
@@ -329,21 +341,23 @@ export const NET_B = [
       </defs>`),
   },
   how: [
-    { h: 'Decoupling in three dimensions at once', p: 'Publisher and subscriber are separated in space (neither knows the other’s address), in time (a subscriber can be offline when a message is published and still receive it, with retained messages or a persistent session) and in synchronisation (publishing does not block). Every one of those matters when the far end is a device on a flaky link.' },
-    { h: 'Built for the worst link you have, not the best', p: 'Session state survives disconnection, the last-will message tells subscribers when a device dropped without saying goodbye, and the keepalive is tuned in seconds rather than assumed. These are not optimisations — they are what let the protocol work at all over satellite, and they are why it works so well over cellular.' },
+    { h: 'One publish, many deliveries', p: 'A broker forwards the same publication to subscribers with matching filters. The publisher needs only a topic and permission to publish. A subscriber can join later and request a different set of topics without changing the publisher.' },
+    { h: 'What survives a disconnect', p: 'A retained message supplies the last retained value to new subscribers. A persistent session can preserve subscriptions and queue eligible messages for a returning client. A last will lets the broker report an unexpected disconnect.' },
     { h: 'The topic tree is your data model', p: 'Because subscribers select by pattern, the shape of your topic hierarchy determines what is cheap to consume later. A tree organised by physical location makes site queries trivial and cross-site ones awkward; one organised by measurement type does the reverse. This is a design decision that is expensive to change once devices are deployed.' },
   ],
   netix: {
-    lead: 'MQTT is the spine of the NETIX edge-to-cloud path. Every protocol driver publishes to local Mosquitto under the netix/ topic tree, and that local broker is bridged upward to the cloud, ultimately landing in data-service.',
+    path: 'driver',
+    role: 'Client and publisher',
+    lead: 'NETIX Core can subscribe to field topics and act as a platform gateway.',
     points: [
-      'Publishing locally first is deliberate: a gateway that loses its uplink keeps collecting and keeps serving its local dashboard, and the bridge drains the backlog when connectivity returns.',
-      'The topic tree is the contract between drivers and everything above them. A new protocol adapter becomes useful to the whole platform simply by publishing into it — no service above the broker needs to know the adapter exists.',
-      'Choose QoS per data class, not globally: sampled telemetry is fine at QoS 0 or 1, while a control-tag write that must not be duplicated needs QoS 2 or an idempotency key of its own.',
+      'The field driver maps topics and payload fields to local points. Newer edge builds include a separate republisher that sends selected values to multiple brokers on change, on a timer or both.',
+      'Gateway compatibility uses a persistent broker session with TLS by default. Only mapped points publish telemetry. Driver metadata and status are retained, while readings carry their own timestamps and quality.',
+      'During outages Core can buffer gateway telemetry within age and size limits. Replayed samples keep their original timestamps and use QoS 1. Consumers should allow for duplicates and gaps.',
     ],
   },
   gotchas: [
     { t: 'QoS 2 is not free correctness', p: 'Four packets per message and broker state per in-flight message. On a large fleet it is a capacity decision.' },
-    { t: 'Wildcard subscriptions can be enormous', p: 'A subscriber on netix/# receives everything, including whatever a new driver starts publishing tomorrow.' },
+    { t: 'Wildcard subscriptions can be enormous', p: 'A filter on netix/# can include commands and metadata as well as telemetry. Limit subscriptions to the topics each consumer needs.' },
     { t: 'Retained messages go stale silently', p: 'A retained value from an offline device still delivers to new subscribers and looks live. Pair it with a last-will.' },
     { t: 'Topics are not access control', p: 'Structure does not restrict anything by itself. Broker ACLs have to be configured to match the tree.' },
   ],
@@ -430,11 +444,13 @@ export const NET_B = [
     { h: 'A persistent connection is state you now own', p: 'HTTP’s statelessness let any request go to any server. A WebSocket pins a client to one server process for the life of the connection, so scaling out means sticky routing, a shared pub/sub backplane, and a reconnection strategy for when a pod is replaced.' },
   ],
   netix: {
-    lead: 'WebSocket is how live data reaches a NETIX operator’s screen. Everything below the browser is MQTT or HTTP; the last hop to a dashboard that must update the instant a value changes is a socket.',
+    path: 'network',
+    role: 'BACnet/SC transport',
+    lead: 'NETIX Core uses secure WebSockets for BACnet/SC connections between a node and its hub.',
     points: [
-      'Live dashboards and real-time views subscribe over a socket rather than polling an API, which is what makes a floor-plan view update as points change instead of on a timer.',
-      'It has the same shape as MQTT one layer up: subscribe to what you care about, receive on change. If MQTT carries the value from the field to the cloud, WebSocket carries it the last hop to the screen.',
-      'A dashboard that is slow to load and a dashboard that is slow to update are different faults — the first is an HTTP path, the second is the socket. Establish which before investigating.',
+      'Check that the connection reaches the hub and negotiates the BACnet/SC WebSocket subprotocol. An ordinary web page at the same host only proves HTTPS is available.',
+      'Check the operational certificates and hub trust chain on both ends when a connection fails before BACnet discovery.',
+      'For live points in the local browser console, inspect the server-sent event stream. That one-way path uses HTTP and needs no WebSocket upgrade.',
     ],
   },
   gotchas: [

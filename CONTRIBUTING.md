@@ -38,12 +38,13 @@ meta description or `<h1>`.
   it should not be there.
 - **A diagram must not contradict its own labels.** If a waveform is annotated
   `0x6A`, it has to carry `0x6A`. Count the clock pulses.
-- **The NETIX block stays separable.** The "In a NETIX deployment" section is
-  intentionally its own element on every page so the site can be read — or
-  forked — without it.
+- **Keep deployment notes separate.** A verified NETIX Core integration gets a
+  dedicated section and a matching entry in the compatibility guide. State the
+  role and any required hardware or converter. Keep examples generic and omit
+  customer information, credentials and private implementation details.
 
 ## Adding a protocol
 
 See "Adding or editing a protocol" in the [README](README.md). Keep the shape
 identical to the existing entries: five facts, three "how" blocks, four
-gotchas, three NETIX points. The uniformity is what makes the pages comparable.
+gotchas and, where applicable, three NETIX points. The uniformity is what makes the pages comparable.

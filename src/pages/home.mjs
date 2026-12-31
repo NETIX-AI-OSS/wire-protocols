@@ -6,21 +6,24 @@ const LADDER = [
   { k: 'Fieldbus', d: 'The plant floor. Long runs, electrical noise, equipment older than the estate.',
     p: ['RS232', 'RS485', 'Modbus', 'Profibus', 'GPIB', 'USB'], c: 'var(--cat-3)' },
   { k: 'Building & industrial', d: 'Above the copper. Typed points that carry their own units, and — in the building buses — control that keeps running with no supervisor at all.',
-    p: ['MBus', 'LON', 'KNX', 'BACnetMSTP', 'BACnetIP', 'OPCUA'], c: 'var(--cat-8)' },
+    p: ['MBus', 'LON', 'KNX', 'BACnetMSTP', 'BACnetIP', 'BACnetSC', 'OPCUA', 'OBIX', 'Haystack', 'OpenADR'], c: 'var(--cat-8)' },
   { k: 'In-vehicle', d: 'A parallel stack, not a rung of this one. Kept here because the deadlines are harder and the answers are instructive.',
     p: ['CAN', 'LIN', 'FlexRay'], c: 'var(--cat-2)' },
-  { k: 'Gateway', d: 'Drivers poll the bus and republish. This is where the two halves meet.',
+  { k: 'Gateway', d: 'A broker distributes readings to subscribers. Local control can keep running while an uplink is down.',
     p: ['MQTT'], c: 'var(--brand-600)' },
-  { k: 'Cloud', d: 'Routed, retried and encrypted. Services, dashboards and the last hop to a screen.',
-    p: ['IP', 'TCP', 'UDP', 'DNS', 'HTTP', 'HTTPS', 'WebSocket'], c: 'var(--cat-4)' },
+  { k: 'Networks', d: 'IP connects local controllers, management tools, browser consoles and cloud services.',
+    p: ['IP', 'TCP', 'UDP', 'DNS', 'SNMP', 'HTTP', 'HTTPS', 'WebSocket'], c: 'var(--cat-4)' },
 ];
 
 const JOURNEY = [
   ['Meter', 'Modbus over RS-485', '#009e73'],
-  ['Gateway driver', 'publishes to netix/&hellip;', '#4ba3d8'],
-  ['Local broker', 'MQTT, bridged upward', '#cc79a7'],
-  ['Cloud ingest', 'TCP / TLS / HTTP', '#cc79a7'],
-  ['Operator screen', 'WebSocket push', '#cc79a7'],
+  ['NETIX Core', 'Decode register pair', '#4ba3d8'],
+  ['Station point', 'Active power in kW', '#4ba3d8'],
+];
+
+const DESTINATIONS = [
+  ['Local console', 'HTTPS event stream', '#cc79a7'],
+  ['Platform (optional)', 'MQTT over TLS', '#cc79a7'],
 ];
 
 export function homePage() {
@@ -34,8 +37,9 @@ export function homePage() {
             }).join('')}</div>
           </div>`).join('');
 
-  const journey = JOURNEY.map(([k, v, c], i) => `
-            <div class="jrow"><span class="jdot" style="background:${c}; box-shadow:0 0 0 3px ${c}26"></span><b>${k}</b><span>${v}</span></div>${i < JOURNEY.length - 1 ? '\n            <div class="jbar"></div>' : ''}`).join('');
+  const row = ([k, v, c]) => `
+            <div class="jrow"><span class="jdot" style="background:${c}; box-shadow:0 0 0 3px ${c}26"></span><b>${k}</b><span>${v}</span></div>`;
+  const journey = JOURNEY.map(row).join('\n            <div class="jbar"></div>');
 
   const tabs = [{ id: 'all', name: 'All', cat: 'var(--text-muted)' }].concat(FAMILIES).map((f, i) => {
     const n = f.id === 'all' ? PROTOCOLS.length : PROTOCOLS.filter((p) => p.fam === f.id).length;
@@ -61,19 +65,21 @@ export function homePage() {
           <p class="hero-lede">${esc(SITE.tagline)} Written for engineers who have to make them talk to each other.</p>
           <div style="display:flex; gap:12px; flex-wrap:wrap; padding-top:2px">
             <a class="btn" href="#directory">Browse the protocols</a>
-            <a class="ghost" style="padding:12px 18px" href="${SITE.repo}" rel="noopener">${ICON.github}<span>Source on GitHub</span></a>
+            <a class="ghost" style="padding:12px 18px" href="netix-core/">NETIX Core compatibility ${ICON.right}</a>
           </div>
           <div class="stats">
             <div class="stat"><b>${PROTOCOLS.length}</b><span class="cap">protocols</span></div>
             <div class="stat"><b>${LADDER.length}</b><span class="cap">layers of the stack</span></div>
-            <div class="stat"><b>1960&ndash;2016</b><span class="cap">still all in service</span></div>
+            <div class="stat"><b>1960&ndash;${Math.max(...PROTOCOLS.map((p) => parseInt(p.year, 10)))}</b><span class="cap">still all in service</span></div>
           </div>
         </div>
 
         <aside class="journey" aria-label="One reading, end to end">
           <span class="over">One reading, end to end</span>
-          <p>A power meter on a plant floor to a number on a screen. Every hop is a different protocol, chosen for a different constraint.</p>
+          <p>A meter reading reaches the local screen over HTTPS. The same point can also go to the platform over MQTT.</p>
           <div>${journey}
+          </div>
+          <div class="destinations">${DESTINATIONS.map(row).join('')}
           </div>
         </aside>
       </section>

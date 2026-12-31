@@ -3,20 +3,15 @@ import { mkdirSync, writeFileSync, rmSync, cpSync, readdirSync, statSync } from 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { PROTOCOLS, SITE, metaOf, layout, esc } from './kit.mjs';
-import { BOARD } from './content/board.mjs';
-import { FIELD } from './content/field.mjs';
-import { BAS } from './content/bas.mjs';
-import { AUTO } from './content/auto.mjs';
-import { NET_A } from './content/net-a.mjs';
-import { NET_B } from './content/net-b.mjs';
+import { PROTOCOLS, SITE, HOOK, CMP, metaOf, layout } from './kit.mjs';
+import { SPECS } from './content/index.mjs';
 import { protocolPage } from './pages/protocol.mjs';
 import { homePage } from './pages/home.mjs';
+import { corePage, PATHS } from './pages/core.mjs';
 import { comparePage } from './pages/compare.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
-const SPECS = [...BOARD, ...FIELD, ...BAS, ...AUTO, ...NET_A, ...NET_B];
 
 /* --- integrity: the registry and the content must describe the same set --- */
 const specSlugs = SPECS.map((s) => s.slug).sort();
@@ -28,8 +23,13 @@ if (specSlugs.join() !== regSlugs.join()) {
 }
 for (const s of SPECS) {
   const bad = [];
+  if (!HOOK[s.slug] || CMP[s.slug]?.length !== 5) bad.push('missing directory hook or comparison columns');
+  if (s.how.length !== 3) bad.push(`how=${s.how.length}`);
   if (s.facts.length !== 5) bad.push(`facts=${s.facts.length}`);
   if (s.gotchas.length !== 4) bad.push(`gotchas=${s.gotchas.length}`);
+  if (s.netix && (!Object.hasOwn(PATHS, s.netix.path) || !s.netix.role || !s.netix.lead || s.netix.points?.length !== 3)) {
+    bad.push('deployment note needs a known path, role, lead and three points');
+  }
   if (!s.diagram || !s.diagram.steps.length) bad.push('no diagram steps');
   const used = [...s.diagram.svg.matchAll(/data-(?:layer|hl)="(\d)"/g)].map((m) => +m[1]);
   const max = used.length ? Math.max(...used) : 0;
@@ -50,6 +50,7 @@ const write = (rel, body) => {
 /* --- pages --- */
 write('index.html', homePage());
 write('compare/index.html', comparePage());
+write('netix-core/index.html', corePage());
 for (const s of SPECS) write(`${metaOf(s.slug).url}/index.html`, protocolPage(s));
 
 /* --- 404 --- */
@@ -67,7 +68,7 @@ write('404.html', layout({
 }));
 
 /* --- sitemap + robots + Jekyll opt-out --- */
-const urls = ['', 'compare/', ...PROTOCOLS.map((p) => `${p.url}/`)];
+const urls = ['', 'compare/', 'netix-core/', ...PROTOCOLS.map((p) => `${p.url}/`)];
 const today = new Date().toISOString().slice(0, 10);
 write('sitemap.xml',
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +

@@ -94,11 +94,13 @@ export const BOARD = [
     { h: 'Two wires, and they are not symmetrical', p: 'TX on one device goes to RX on the other, and vice versa. Getting that crossover wrong is the single most common UART bring-up failure, which is why null-modem cables and TX/RX swap jumpers exist. The link is inherently point-to-point: there is no address field, so a third listener can only eavesdrop.' },
   ],
   netix: {
-    lead: 'UART is the bring-up and recovery path on NETIX edge hardware rather than a production data path. When a gateway will not boot far enough to bring up its network stack, the serial console is what is left.',
+    path: 'hardware',
+    role: 'Serial port',
+    lead: 'NETIX Core uses host serial ports for drivers and apps. The transceiver determines which field wiring a port can drive.',
     points: [
-      'Raspberry Pi gateways provisioned by platform/edge expose a serial console for first-boot diagnosis before networking comes up.',
-      'Several field devices a gateway driver talks to are UART underneath — RS-485 is a UART frame with different electrical levels bolted on top.',
-      'Rule of thumb on site: if a device speaks "serial", ask whether that means the frame format (UART) or the electrical standard (RS-232, RS-485). They are separate choices and both must match.',
+      'Check the board schematic before connecting a header. A logic-level UART, an RS-232 port and an RS-485 pair use different electrical interfaces.',
+      'Match baud rate, parity and stop bits to the field device. A readable port with the wrong framing can produce a steady stream of invalid replies.',
+      'Check whether a console already owns the port before assigning it to a driver.',
     ],
   },
   gotchas: [
@@ -205,11 +207,13 @@ export const BOARD = [
     { h: 'Addressing is a wire, not a byte', p: 'There is no address field anywhere in SPI, and no acknowledgement either. Selection is done in hardware with a dedicated chip-select line per peripheral, which is what makes it fast and also what makes it scale badly. Four peripherals cost seven pins on the controller.' },
   ],
   netix: {
-    lead: 'SPI shows up inside NETIX edge hardware rather than between devices — it is a board-level bus, and a gateway integrator normally meets it as a driver detail rather than a wiring decision.',
+    path: 'hardware',
+    role: 'App access',
+    lead: 'On a Linux node, an authorised app can use an SPI device exposed by the host.',
     points: [
-      'Gateway storage and display peripherals on the Raspberry Pi-class hardware provisioned by platform/edge sit on SPI.',
-      'Where a protocol driver in gateway/gateway-drivers reads a locally attached radio or ADC, SPI is the usual link — the driver publishes to local Mosquitto, so nothing above the gateway ever sees it.',
-      'If you are choosing a bus for a new sensor board and you have the pins, SPI removes a whole class of timing bugs that I²C bring-up tends to produce.',
+      'Check that the host has enabled the controller and the chip select for the peripheral.',
+      'Confirm the device is visible and accessible in the node’s hardware inventory. The app also needs permission to use SPI.',
+      'The app supplies the device-specific transactions, scaling and point mapping. An SPI interface alone says nothing about the attached sensor.',
     ],
   },
   gotchas: [
@@ -327,11 +331,13 @@ export const BOARD = [
     { h: 'Acknowledgement after every byte', p: 'The receiving device pulls SDA low for the ninth clock. That single bit is worth a great deal in the field: it distinguishes "device answered with zero" from "no device there", which is a distinction SPI simply cannot make.' },
   ],
   netix: {
-    lead: 'I²C is a board-internal bus in NETIX hardware, and the ancestor of the addressing idea that runs all the way up the stack: an address in the first byte, so many devices share one medium.',
+    path: 'hardware',
+    role: 'App access',
+    lead: 'An app on a NETIX Core node can read an I²C peripheral through an accessible host controller.',
     points: [
-      'Environmental sensors and the real-time clock on gateway boards sit on I²C; a driver reads them and publishes under the local netix/ topic tree like any other point.',
-      'The same shape recurs at every layer above: Modbus unit IDs, IP addresses, MQTT topics. Learn it once here and the rest of this site is variations on it.',
-      'When adding a sensor to gateway hardware, check the part’s selectable-address options before ordering two of them — this is the most common integration surprise.',
+      'Check the bus number on the installed board. Two boards can expose the same connector under different controller numbers.',
+      'Verify the sensor address and bus access in the host configuration, then check the app’s hardware permissions.',
+      'The app needs the part’s register map and conversion rules to turn readings into engineering values.',
     ],
   },
   gotchas: [
@@ -555,11 +561,13 @@ export const BOARD = [
     { h: 'Identity is burned in at the factory', p: 'Every device leaves the factory with a unique 64-bit ROM code: a family byte, a 48-bit serial number and a CRC. No addresses to assign, no collisions to resolve. The master enumerates an unknown bus by walking the ID space with a binary search, which is how you can add a sensor to a running installation and simply find it.' },
   ],
   netix: {
-    lead: 'This is the classic HVAC temperature-monitoring bus, and it is the shape of installation NETIX gateways are frequently asked to absorb — dozens of cheap probes on long runs, already installed, with no intention of being replaced.',
+    path: 'hardware',
+    role: 'Linux w1 interface',
+    lead: 'NETIX Core can access probes exposed by the Linux 1-Wire subsystem on a suitable host.',
     points: [
-      'A 1-Wire probe chain reaches NETIX through a gateway adapter; the driver reads each ROM ID and publishes it as a distinct point under the local netix/ topic tree.',
-      'The 64-bit ROM ID is a genuinely good tag key — it is globally unique and physically attached to the sensor, so a probe keeps its identity across rewiring.',
-      'Long parasite-powered runs are where 1-Wire installations misbehave; if a chain reports intermittently, budget the cable before suspecting the gateway.',
+      'Start with the host. Confirm that the bus master and sensor drivers enumerate the probes in sysfs.',
+      'Use each probe’s ROM ID to identify its location. A replacement probe has a new ID even on the same cable.',
+      'An integration must read and map the sensor values into station points. Hardware discovery alone creates no telemetry.',
     ],
   },
   gotchas: [

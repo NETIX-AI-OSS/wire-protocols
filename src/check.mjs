@@ -3,17 +3,11 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BOARD } from './content/board.mjs';
-import { FIELD } from './content/field.mjs';
-import { BAS } from './content/bas.mjs';
-import { AUTO } from './content/auto.mjs';
-import { NET_A } from './content/net-a.mjs';
-import { NET_B } from './content/net-b.mjs';
+import { SPECS } from './content/index.mjs';
 import { metaOf, SITE } from './kit.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
-const SPECS = [...BOARD, ...FIELD, ...BAS, ...AUTO, ...NET_A, ...NET_B];
 const fail = [];
 const ok = (label) => console.log(`  ok    ${label}`);
 const bad = (label, detail) => { fail.push(`${label}: ${detail}`); console.log(`  FAIL  ${label} — ${detail}`); };
@@ -109,11 +103,15 @@ for (const f of html) {
   const src = readFileSync(f, 'utf8');
   for (const m of src.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const u = m[1];
-    if (/^(https?:|mailto:|#|data:)/.test(u)) continue;
+    if (/^(https?:|mailto:|data:)/.test(u)) continue;
     links++;
-    let target = resolve(dirname(f), u.split('#')[0]);
-    if (u.endsWith('/') || !/\.[a-z0-9]+$/i.test(u)) target = join(target, 'index.html');
-    if (!existsSync(target)) { broken++; bad('links', `${f.replace(DIST, '')} → ${u}`); }
+    const [path, fragment] = u.split('#');
+    let target = path ? resolve(dirname(f), path) : f;
+    if (path && !/\.[a-z0-9]+$/i.test(path)) target = join(target, 'index.html');
+    if (!existsSync(target) || (fragment && !readFileSync(target, 'utf8').includes(`id="${fragment}"`))) {
+      broken++;
+      bad('links', `${f.replace(DIST, '')} → ${u}`);
+    }
   }
 }
 if (!broken) ok(`internal links — ${links} checked, all resolve`);
@@ -142,19 +140,33 @@ if (!markup) ok(`markup — ${html.length} pages: titles, descriptions, one h1, 
 /* 5 — every protocol page is reachable from the index */
 const index = readFileSync(join(DIST, 'index.html'), 'utf8');
 const sitemap = readFileSync(join(DIST, 'sitemap.xml'), 'utf8');
+const core = readFileSync(join(DIST, 'netix-core/index.html'), 'utf8');
+const table = core.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || '';
+const stack = [...index.matchAll(/<div class="rung-p">(.+?)<\/div>/g)].map((m) => m[1]).join('');
+const directory = index.match(/<div class="grid">([\s\S]*?)<\/div>/)?.[1] || '';
 let unreachable = 0;
+if (!index.includes('href="netix-core/"') || !sitemap.includes(`<loc>${SITE.base}/netix-core/</loc>`)) {
+  unreachable++;
+  bad('reachability', 'Core compatibility guide missing from home or sitemap');
+}
 for (const spec of SPECS) {
   const path = `${metaOf(spec.slug).url}/`;
-  if (!index.includes(`href="${path}"`)) {
+  if (!directory.includes(`href="${path}"`) || !stack.includes(`href="${path}"`)) {
     unreachable++;
-    bad('reachability', `${spec.slug} is missing from the index`);
+    bad('reachability', `${spec.slug} is missing from the directory or stack`);
+  }
+  const listed = table.includes(`href="../${path}#netix"`);
+  const hasNote = readFileSync(join(DIST, path, 'index.html'), 'utf8').includes('id="netix"');
+  if (listed !== Boolean(spec.netix) || hasNote !== listed) {
+    unreachable++;
+    bad('compatibility', `${spec.slug} deployment note and guide disagree`);
   }
   if (!sitemap.includes(`<loc>${SITE.base}/${path}</loc>`)) {
     unreachable++;
     bad('reachability', `${spec.slug} is missing from the sitemap`);
   }
 }
-if (!unreachable) ok('reachability — every protocol is linked from the index and sitemap');
+if (!unreachable) ok('reachability — directory, stack, deployment notes and sitemap agree');
 
 console.log('');
 if (fail.length) { console.error(`${fail.length} check(s) failed`); process.exit(1); }
